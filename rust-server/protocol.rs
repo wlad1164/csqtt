@@ -5773,7 +5773,7 @@ impl DeviceKey {
 
 /// B6: a standalone server tells devices apart; one run by swg-panel keeps one device per password until P4.
 fn devices_enabled() -> bool {
-    crate::swgpanel::desired_path().is_none()
+    true
 }
 
 /// What a client announced in GETCONF: a field `caps=<name>,<name>…` after the six fields every 2.5 client sends. A
@@ -6548,14 +6548,23 @@ async fn handle_getconf(
         let authorization_rejected = access.is_err();
         // B6b: a device beyond the password's limit is refused unless silent devices give way, before anything is
         // admitted or addressed (the epoch lock serialises the password's GETCONFs, so two newcomers never share a slot)
-        let admission = match &access {
-            Ok(access) => device_admission(app, &db, access, password, device, session.id, now().max(0) as u64),
-            Err(_) => Admission::Admit,
-        };
-        if let Admission::Evict(silent) = &admission {
-            for gone in silent {
-                evict_device(app, password, *gone, "the password's device limit");
-                epoch.forget(*gone);
+        let mut device_bind_refused = false;
+        if let Ok(CredentialAccess::Slot(slot_key)) = &access {
+            match device {
+                DeviceKey::Legacy => {
+                    device_bind_refused = true;
+                }
+                DeviceKey::Id(id) => {
+                    let hex_id = format!("{id:032x}");
+                    if let Some(entry) = db.passwords.get_mut(slot_key) {
+                        if entry.bound_device_id.is_empty() {
+                            entry.bound_device_id = hex_id;
+                            changed = true;
+                        } else if entry.bound_device_id != hex_id {
+                            device_bind_refused = true;
+                        }
+                    }
+                }
             }
         }
         let mut tunnel_ip = None;
@@ -6567,7 +6576,7 @@ async fn handle_getconf(
                 reject_session = true;
                 response.to_owned()
             }
-            Ok(_) if admission == Admission::Refuse => {
+            Ok(_) if device_bind_refused => {
                 reject_session = true;
                 "DENIED:device_limit".to_owned()
             }
