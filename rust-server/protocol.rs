@@ -6549,20 +6549,21 @@ async fn handle_getconf(
         // B6b: a device beyond the password's limit is refused unless silent devices give way, before anything is
         // admitted or addressed (the epoch lock serialises the password's GETCONFs, so two newcomers never share a slot)
         let mut device_bind_refused = false;
-        if let Ok(CredentialAccess::Slot(slot_key)) = &access {
+        if let Ok(CredentialAccess::Slot(slot_key)) = &access
+            && let Some(entry) = db.passwords.get_mut(slot_key)
+            && entry.limit_devices
+        {
             match device {
                 DeviceKey::Legacy => {
                     device_bind_refused = true;
                 }
                 DeviceKey::Id(id) => {
                     let hex_id = format!("{id:032x}");
-                    if let Some(entry) = db.passwords.get_mut(slot_key) {
-                        if entry.bound_device_id.is_empty() {
-                            entry.bound_device_id = hex_id;
-                            changed = true;
-                        } else if entry.bound_device_id != hex_id {
-                            device_bind_refused = true;
-                        }
+                    if entry.bound_device_id.is_empty() {
+                        entry.bound_device_id = hex_id;
+                        changed = true;
+                    } else if entry.bound_device_id != hex_id {
+                        device_bind_refused = true;
                     }
                 }
             }

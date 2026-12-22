@@ -197,6 +197,8 @@ pub struct PasswordEntry {
     pub wrap_at: Option<i64>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub bound_device_id: String,
+    #[serde(default)]
+    pub limit_devices: bool,
 }
 
 /// B6b: a password's device limit when none is stored (the operator, 2026-11-23: a new peer starts at 3).
@@ -1376,7 +1378,8 @@ CREATE TABLE IF NOT EXISTS passwords (
     old_app_at     INTEGER,
     clock_off_at    INTEGER,
     wrap_at         INTEGER,
-    bound_device_id TEXT    NOT NULL DEFAULT ''
+    bound_device_id TEXT    NOT NULL DEFAULT '',
+    limit_devices   INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS local_proxy_profiles (
     id         TEXT PRIMARY KEY,
@@ -1670,6 +1673,14 @@ fn ensure_password_columns(connection: &Connection) -> Result<()> {
             )
             .context("add bound_device_id column")?;
     }
+    if !columns.iter().any(|column| column == "limit_devices") {
+        connection
+            .execute(
+                "ALTER TABLE passwords ADD COLUMN limit_devices INTEGER NOT NULL DEFAULT 0",
+                [],
+            )
+            .context("add limit_devices column")?;
+    }
     Ok(())
 }
 
@@ -1942,8 +1953,8 @@ fn write_database_snapshot(connection: &mut Connection, db: &Database) -> Result
                     password, ip, expires_at, down_bytes, up_bytes,
                     vk_hash, ports, is_deactivated, name, vk_hashes, vk_token_enabled,
                     dtls_port, wg_port, local_port, group_id, routing_rule_id, sub_uuid, workers, device_limit,
-                    old_app_at, clock_off_at, wrap_at, bound_device_id
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)
+                    old_app_at, clock_off_at, wrap_at, bound_device_id, limit_devices
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)
                 ON CONFLICT(password) DO UPDATE SET
                     ip = excluded.ip,
                     expires_at = excluded.expires_at,
@@ -1966,7 +1977,8 @@ fn write_database_snapshot(connection: &mut Connection, db: &Database) -> Result
                     old_app_at = excluded.old_app_at,
                     clock_off_at = excluded.clock_off_at,
                     wrap_at = excluded.wrap_at,
-                    bound_device_id = excluded.bound_device_id",
+                    bound_device_id = excluded.bound_device_id,
+                    limit_devices = excluded.limit_devices",
             )
             .context("prepare passwords insert")?;
         for (password, entry) in &db.passwords {
@@ -1995,6 +2007,7 @@ fn write_database_snapshot(connection: &mut Connection, db: &Database) -> Result
                     entry.clock_off_at,
                     entry.wrap_at,
                     entry.bound_device_id,
+                    i64::from(entry.limit_devices),
                 ])
                 .with_context(|| format!("write password {}", secret_tag(password)))?;
         }
@@ -2125,7 +2138,7 @@ fn read_database_snapshot(config_dir: &Path) -> Result<Database> {
                 "SELECT password, ip, expires_at, down_bytes, up_bytes,
                         vk_hash, ports, is_deactivated, name, vk_hashes, vk_token_enabled,
                         dtls_port, wg_port, local_port, group_id, routing_rule_id, sub_uuid, workers, device_limit,
-                        old_app_at, clock_off_at, wrap_at, bound_device_id
+                        old_app_at, clock_off_at, wrap_at, bound_device_id, limit_devices
                  FROM passwords",
             )
             .context("prepare passwords select")?;
@@ -2174,6 +2187,7 @@ fn read_database_snapshot(config_dir: &Path) -> Result<Database> {
                 clock_off_at: row.get::<_, Option<i64>>(20).ok().flatten(),
                 wrap_at: row.get::<_, Option<i64>>(21).ok().flatten(),
                 bound_device_id: row.get(22).unwrap_or_default(),
+                limit_devices: row.get::<_, i64>(23).unwrap_or(0) != 0,
             };
             db.passwords.insert(password, entry);
         }

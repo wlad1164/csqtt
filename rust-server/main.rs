@@ -1866,6 +1866,8 @@ struct SwgDesiredPw {
     // one with everything at its default means NO rule for it, whatever the server's says.
     #[serde(default)]
     app_routing: Option<SwgAppRouting>,
+    #[serde(default)]
+    limit_devices: Option<bool>,
 }
 
 // Watch desired.json and reconcile on start, on SIGHUP, and on mtime change (3s poll). desired.json is the
@@ -2011,11 +2013,13 @@ async fn swgpanel_reconcile_desired(app: &Arc<App>, path: &std::path::Path) -> O
             }
             match db.passwords.get_mut(*pw) {
                 Some(entry) => {
+                    let new_limit = d.limit_devices.unwrap_or(entry.limit_devices);
                     if entry.expires_at != d.expires_at
                         || entry.vk_hash != d.vk_hash
                         || entry.vk_hashes != d.vk_hash
                         || entry.name != d.name
                         || entry.is_deactivated != d.is_deactivated
+                        || entry.limit_devices != new_limit
                     {
                         if d.is_deactivated && !entry.is_deactivated {
                             cut.push((*pw).to_owned());
@@ -2025,6 +2029,7 @@ async fn swgpanel_reconcile_desired(app: &Arc<App>, path: &std::path::Path) -> O
                         entry.vk_hashes = d.vk_hash.clone();
                         entry.name = d.name.clone();
                         entry.is_deactivated = d.is_deactivated;
+                        entry.limit_devices = new_limit;
                         changed = true;
                     }
                 }
@@ -2042,6 +2047,7 @@ async fn swgpanel_reconcile_desired(app: &Arc<App>, path: &std::path::Path) -> O
                             vk_hashes: d.vk_hash.clone(),
                             name: d.name.clone(),
                             is_deactivated: d.is_deactivated,
+                            limit_devices: d.limit_devices.unwrap_or(false),
                             sub_uuid: model::random_uuid_v4(),
                             ..Default::default()
                         },
@@ -2569,7 +2575,7 @@ mod swg_app_routing_tests {
     }
 
     fn pw(p: &str, own: Option<SwgAppRouting>) -> SwgDesiredPw {
-        SwgDesiredPw { password: p.into(), expires_at: 0, vk_hash: String::new(), name: String::new(), is_deactivated: false, app_routing: own }
+        SwgDesiredPw { password: p.into(), expires_at: 0, vk_hash: String::new(), name: String::new(), is_deactivated: false, app_routing: own, limit_devices: None }
     }
 
     fn db_with(pws: &[&str]) -> model::Database {

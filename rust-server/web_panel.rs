@@ -2279,6 +2279,7 @@ async fn clients_create(
                 clock_off_at: None,
                 wrap_at: None,
                 bound_device_id: String::new(),
+            limit_devices: false,
             },
         );
         // the entry just stored, through the one maker of a client's link (its hashes, group and title)
@@ -3090,6 +3091,7 @@ async fn api_import_post(
                             clock_off_at: None,
                             wrap_at: None,
                             bound_device_id: String::new(),
+            limit_devices: false,
                         },
                     );
                     added_clients += 1;
@@ -4446,6 +4448,7 @@ async fn group_admin_client_create(
         clock_off_at: None,
         wrap_at: None,
         bound_device_id: String::new(),
+            limit_devices: false,
     };
     db.passwords.insert(pass.clone(), entry);
     let snapshot = db.clone();
